@@ -36,7 +36,7 @@ Runtimes printed before each run are estimates (windows x median s/window from t
 
 ## What to send back
 From `llm_p5/results/`: `system_check_<chip>_<ram>gb.json` (first), `qwen_standalone_dev.jsonl`, `qwen_standalone_train.jsonl`,
-`summary_<chip>_<ram>gb.md` and `.csv`, and `machine_comparison_dev.png` if you made it.
+`summary_<chip>_<ram>gb_thr<MATCH_THRESHOLD>.md` and `.csv`, and `machine_comparison_dev.png` if you made it.
 **Warning: the `qwen_*.jsonl` rows contain document text** (and `train_worst30_errors.csv` has snippets). Send them privately like the
 data zip, never via git or any public channel. `llm_p5/results/` is gitignored; keep it that way.
 
@@ -50,7 +50,26 @@ data zip, never via git or any public channel. `llm_p5/results/` is gitignored; 
   precision and over-redaction); NO_MASK = keep. MISC/QUANTITY spans are ignored in both scopes.
 - **TAB annotator**: `first` = the primary annotator (the `spans` field); `union` = primary plus `other_annotations`.
 - Metrics are per source and split (never pooled), whitespace excluded, 95% bootstrap CIs over documents (1000 resamples, seed 42).
-  `keep_false_redaction_rate` is the share of gold keep spans overlapped by a REDACT prediction.
+- **Metrics** (whitespace excluded; `n` = gold spans or docs in the row):
+  - `span_recall`: gold redact spans whose share covered by REDACT predictions is >= `MATCH_THRESHOLD`, over all gold redact spans (strict at 1.0: fully covered).
+  - `span_precision`: REDACT predictions whose share (non-whitespace, non-ignored chars) inside gold redact spans is >= `MATCH_THRESHOLD`, over all kept REDACT predictions (strict at 1.0: fully inside).
+  - `f2`: 5PR/(4P+R) from the two above (recall weighted higher).
+  - `char_over_redaction_pct`: non-PII chars flagged / all chars flagged (always strict, threshold-free).
+  - `non_pii_flag_rate`: non-PII chars flagged / all non-PII chars (always strict).
+  - `char_leakage_pct`: gold chars not covered by REDACT predictions / all gold chars (always strict).
+  - `doc_leakage`: docs with a gold redact span not counted as covered (follows `MATCH_THRESHOLD`) / docs with gold PII.
+  - `doc_false_alarm`: docs without gold PII that got a REDACT flag / docs without gold PII.
+  - `keep_false_redaction_rate`: gold keep spans with **any overlap** with a REDACT prediction / gold keep spans (threshold-free).
+  - `keep_false_redaction_rate_thr`: gold keep spans whose share covered by REDACT predictions is >= `MATCH_THRESHOLD` / gold keep spans (per label: `keep_false_thr`).
+  - Per-label `recall` follows `MATCH_THRESHOLD`. Taxonomy and the worst-error lists stay strict.
+- **`MATCH_THRESHOLD`** (section 0, float in (0, 1], default 1.0): how much of a span must match to count in span recall, precision, `doc_leakage`,
+  per-label recall and `keep_false_redaction_rate_thr` (comparison with 1e-9 tolerance). At 1.0 these are exactly the strict full-coverage /
+  fully-inside metrics; at 0.5 a span counts when at least half of it matches. Character metrics, the taxonomy and `keep_false_redaction_rate` do not change.
+  The "Threshold sensitivity" cell prints recall, precision and F2 at 1.0, 0.75 and 0.5 from the existing rows (no model run). The exported
+  summary carries `match_threshold` (header and csv column) and the file name: `summary_<chip>_<ram>gb_thr<value>.md/.csv`, so runs at
+  different thresholds never overwrite each other.
+- **Taxonomy `position`**: a gold span starting before char 300 of the document is `header`, else `body`. CRAPII `PERSON_PRIVATE` is reported by
+  position and split (n, covered share, `predicted_keep` / `partial_redact` / `never_returned` shares); `position` is also in the examples csv.
 - **Prompt freeze**: every row records `prompt_version`, `prompt_hash`, model digest, machine (chip, RAM, OS, Ollama version) and
   `sample_fingerprint`. Editing the prompt stops the run unless `ALLOW_PROMPT_CHANGE = True` (rows are then stamped `prompt_modified`).
 - Train is for error mining and choosing few-shot examples; docs used as few-shot examples must later be excluded from train scoring.
