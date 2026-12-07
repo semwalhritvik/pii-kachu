@@ -229,3 +229,8 @@ pilot/pilot.pre_topup.jsonl
 
 llm_p5/results/*
 !llm_p5/results/.gitkeep
+
+# exp-input-design notebook: inputs (predictions), LLM cache, results
+/inputs/
+/cache/
+/results/
