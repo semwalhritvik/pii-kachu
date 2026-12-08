@@ -111,11 +111,13 @@ class NERLayer:
     ({start, end, entity_type, score}, score rounded to 4 places); `run` applies the full layer."""
 
     def __init__(self, device="auto"):
+        import os
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")     # Apple GPU: run any op MPS lacks on the CPU instead of failing
         import torch
         from gliner import GLiNER
         from presidio_analyzer import AnalyzerEngine
         from presidio_analyzer.nlp_engine import NlpEngineProvider
-        self.device = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
+        self.device = pick_device() if device == "auto" else device
         self.gliner = GLiNER.from_pretrained(GLINER_MODEL_ID, revision=GLINER_REVISION).to(self.device).eval()
         engine = NlpEngineProvider(nlp_configuration=PRESIDIO_NLP_CONFIG).create_engine()
         self.analyzer = AnalyzerEngine(nlp_engine=engine, supported_languages=[LANGUAGE])
@@ -146,6 +148,27 @@ class NERLayer:
 
     def run(self, text):
         return layer_from_raw(text, self.raw_gliner(text), self.raw_presidio(text))
+
+    def close(self):
+        """Release both models and the accelerator's cached memory (frees RAM for the LLM step on 16 GB machines)."""
+        import gc
+        import torch
+        self.gliner = self.analyzer = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+
+
+def pick_device():
+    """cuda (NVIDIA) > mps (Apple silicon GPU) > cpu."""
+    import torch
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 # ---------------------------------------------------------------- post-processing (pure functions of raw output)
