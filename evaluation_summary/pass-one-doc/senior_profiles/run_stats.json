@@ -1,0 +1,21 @@
+{
+  "docs": 124,
+  "layer1_spans": 3266,
+  "final_spans": 3230,
+  "un_redacted": 36,
+  "ner_seconds_per_doc": 0.8469596774193549,
+  "ner_wall_seconds_this_run": 105.05026358319446,
+  "llm": {
+    "n_tasks": 290,
+    "n_cached": 0,
+    "n_called": 290,
+    "wall_s": 3712.0367391672917,
+    "chunk_calls": 290,
+    "parse_failures": 0,
+    "missing_ids": 180,
+    "unknown_ids_ignored": 4,
+    "output_truncated": 0,
+    "seconds_per_doc": 29.880865542349525,
+    "mean_api_prompt_tokens": 868.5275862068966
+  }
+}

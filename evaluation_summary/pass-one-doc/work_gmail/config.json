@@ -1,0 +1,68 @@
+{
+  "data_path": "../../test_set_data/test_set_work_gmail.jsonl",
+  "limit_docs": null,
+  "run_llm": true,
+  "git_commit": "de7f80bbc64c0a5388242788abe694ac9d76b27c",
+  "layer1": {
+    "gliner": "nvidia/gliner-PII",
+    "revision": "bd23e8ef4425fd04e34c5204ab49ffaa706eae79",
+    "min_score": 0.05,
+    "windows": [
+      1200,
+      200
+    ],
+    "presidio": {
+      "nlp_engine_name": "spacy",
+      "models": [
+        {
+          "lang_code": "en",
+          "model_name": "en_core_web_lg"
+        }
+      ],
+      "ner_model_configuration": {
+        "model_to_presidio_entity_mapping": {
+          "PER": "PERSON",
+          "PERSON": "PERSON",
+          "NORP": "NRP",
+          "FAC": "LOCATION",
+          "LOC": "LOCATION",
+          "GPE": "LOCATION",
+          "LOCATION": "LOCATION",
+          "ORG": "ORGANIZATION",
+          "ORGANIZATION": "ORGANIZATION",
+          "DATE": "DATE_TIME",
+          "TIME": "DATE_TIME"
+        },
+        "low_confidence_score_multiplier": 0.4,
+        "low_score_entity_names": [],
+        "labels_to_ignore": [
+          "CARDINAL",
+          "EVENT",
+          "LANGUAGE",
+          "LAW",
+          "MONEY",
+          "ORDINAL",
+          "PERCENT",
+          "PRODUCT",
+          "QUANTITY",
+          "WORK_OF_ART"
+        ]
+      }
+    },
+    "gliner_threshold": 0.05,
+    "presidio_threshold": 0.6
+  },
+  "layer2": {
+    "scenario": "A1B1",
+    "model": "qwen3:8b",
+    "num_ctx": 8192,
+    "num_predict": 1200,
+    "seed": 42,
+    "temperature": 0,
+    "think": false,
+    "schema": "0ab5ad8564",
+    "cfg_hash": "60fbaceb4509",
+    "chunk_chars": 1500,
+    "max_retries": 2
+  }
+}
