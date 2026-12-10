@@ -144,10 +144,29 @@ def metrics(sums):
     div = lambda a, b: float(a) / b if b else float("nan")
     p, r = div(s["pred_tp"], s["pred_n"]), div(s["rec_c"], s["rec_n"])
     pp, rr = (0.0 if p != p else p), (0.0 if r != r else r)
+    # The six EVALUATION_CONVENTIONS metrics: span precision / recall / F2 (fractions); character over-redaction,
+    # character leakage and document leakage (percentages). doc_leakage (fraction) is kept for older notebooks.
     return {"precision": p, "recall": r, "f2": div(5 * pp * rr, 4 * pp + rr),
             "doc_leakage": div(s["docs_leaked"], s["docs_gold"]),
+            "doc_leakage_pct": 100 * div(s["docs_leaked"], s["docs_gold"]),
             "char_leakage_pct": 100 * div(s["gold_uncov"], s["gold_chars"]),
             "over_redaction_pct": 100 * div(s["flag_nonpii"], s["flag_chars"])}
+
+
+def exposes_pii(doc, span, kept_spans):
+    """True if un-redacting `span` leaves gold PII visible (conventions gold: redact labels, non-whitespace characters):
+    some character of the span is gold PII and no kept redaction still covers it."""
+    text = doc["text"]
+    s, e = int(span["start"]), int(span["end"])
+    for i in range(s, e):
+        if text[i].isspace() or not any(g["start"] <= i < g["end"] and g["label"] in L.REDACT_LABELS for g in doc.get("spans", [])):
+            continue
+        if not any(k["start"] <= i < k["end"] for k in kept_spans):
+            return True
+    return False
+
+
+CI_METRICS = ("precision", "recall", "f2", "doc_leakage", "doc_leakage_pct", "char_leakage_pct", "over_redaction_pct")
 
 
 def summarize(count_rows, n_boot=1000, seed=42):
@@ -159,7 +178,7 @@ def summarize(count_rows, n_boot=1000, seed=42):
         rng = np.random.default_rng(seed)
         idx = rng.integers(0, len(X), size=(n_boot, len(X)))
         boots = [metrics(X[i].sum(0)) for i in idx]
-        for k in ("precision", "recall", "f2", "doc_leakage"):
+        for k in CI_METRICS:
             v = np.array([b[k] for b in boots], float)
             v = v[~np.isnan(v)]
             out[f"{k}_ci"] = (float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))) if len(v) else (float("nan"), float("nan"))
