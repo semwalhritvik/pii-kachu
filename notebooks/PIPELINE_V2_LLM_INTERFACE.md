@@ -94,9 +94,11 @@ so share them privately only.
     edge whitespace v2 trims.
   - Decisions: 368 of v2's 370 un-redacted spans were also un-redacted by the experiment. The experiment un-redacted 478
     clusters; the difference is the id rule above (74 ids kept because another occurrence was kept).
-  - Metrics (conventions scorer, scoped view), precision / F2 / over-redaction / character leakage / document leakage:
-    v2 A1B1 .357 / .688 / 57.4% / 8.6% / 13.1% (recall .896). Experiment `orig_max` .363 / .688 / 56.9% / 9.2% / 14.6%.
-    Layer 1 alone .340 / .681 / 59.7% / 7.3% / 9.9% (recall .911).
+  - Metrics (conventions scorer, scoped view), recall / precision / F2 / over-redaction / character leakage / document leakage:
+    v2 A1B1 .896 / .357 / .688 / 57.4% / 8.6% / 13.1%. Experiment `orig_max` .886 / .363 / .688 / 56.9% / 9.2% / 14.6%.
+    Layer 1 alone .911 / .340 / .681 / 59.7% / 7.3% / 9.9%. The LLM can only remove redactions, so recall can only fall:
+    the experiment's `orig_max` loses .024 [.011, .041] against Layer 1 (paired doc bootstrap); v2 loses .015 because of the
+    id rule above.
   - Run: 998 chunk calls, 0 parse failures, 0 truncated answers, 7.8% of occurrences unanswered (kept), about 2.1 s per document
     on an RTX 5070 Ti (14 min for 400 docs).
 - `tests/test_llm_a1b1.py` (fake model, no Ollama) checks the occurrence-to-id rule, missing answers, parse failures and retries,
