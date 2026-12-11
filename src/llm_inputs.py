@@ -15,8 +15,8 @@ Package (one per document, or per chunk when a document is longer than max_chunk
   package_id, doc_id, chunk_id, n_chunks, chunk_start, chunk_end, condition, show_scores ("single"|"both"), show_redacted (bool),
   original_text   the document (or chunk) text, unchanged
   spans           one row per redacted occurrence, in text order:
-                    id            placeholder such as "<PERSON_PRIVATE_1>"; the same entity (same label and surface text) shares an
-                                  id across the document, and the LLM answers once per id
+                    id            placeholder such as "<PERSON_PRIVATE_1>", one per redacted occurrence (numbered per label in
+                                  text order), so every occurrence gets its own LLM decision, as in the 2x2 experiment
                     start, end    offsets into original_text (doc_start / doc_end: offsets into the whole document)
                     text          original_text[start:end]
                     A1: label, score                      A2: gliner_label, gliner_score, presidio_label, presidio_score
@@ -54,6 +54,10 @@ def build_plan(doc_id, text, union, max_chunk_chars=MAX_CHUNK_CHARS):
             e -= 1
         if s < e:
             u["start"], u["end"] = s, e
+    counters = {}        # one placeholder id per occurrence, numbered per label in text order (the experiment decides each occurrence)
+    for u in sorted(units, key=lambda u: u["start"]):
+        counters[u["label"]] = counters.get(u["label"], 0) + 1
+        u["ph"] = f"<{u['label']}_{counters[u['label']]}>"
     chunks = []
     for ci, (cs, ce) in enumerate(V1.make_chunks(text, units, max_chunk_chars or len(text) or 1)):
         chunks.append({"chunk_id": ci, "start": cs, "end": ce, "units": [u for u in units if cs <= u["start"] < ce]})

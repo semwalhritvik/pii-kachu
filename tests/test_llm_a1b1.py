@@ -42,7 +42,8 @@ def _fake(answer):
 def test_one_candidate_per_occurrence_and_conf_is_max():
     cl, owner = A.clusters_from_package(_package())
     assert [c["id"] for c in cl] == ["P1", "P2", "P3", "P4", "P5"]
-    assert owner["P1"] == owner["P4"] and owner["P2"] == owner["P5"]           # repeated mentions share a v2 id
+    assert len(set(owner.values())) == 5                                        # every occurrence has its own v2 id
+    assert owner["P1"] == "<PERSON_PRIVATE_1>" and owner["P4"] == "<PERSON_PRIVATE_3>"
     assert [c["max"] for c in cl] == [0.9, 0.8, 0.4, 0.95, 0.85]
 
 
@@ -54,15 +55,15 @@ def test_prompt_is_orig_max_table():
     assert 'P3 | DEMOGRAPHIC | "Paris" | 25-30 | ' in user and user.rstrip().endswith("| 0.85")
 
 
-def test_id_unredacted_only_if_every_occurrence_is():
+def test_each_occurrence_decided_on_its_own():
     chat, _ = _fake(lambda pids: [(i, i in ("P1",), "PRIVATE_PERSON" if i == "P1" else "PUBLIC_PLACE") for i in pids])
     out = A.make_decide(chat)(_package())
     meta = out.pop("_meta")
     owner = A.clusters_from_package(_package())[1]
-    assert out[owner["P1"]]["keep_redacted"] is True                 # P1 kept, P4 un-redacted -> kept
-    assert out[owner["P2"]]["keep_redacted"] is False                # P2 and P5 both un-redacted
-    assert out[owner["P3"]]["keep_redacted"] is False
-    assert meta["id_conflicts"] == 1 and meta["parse_failures"] == 0 and meta["chunks"] == 1
+    assert out[owner["P1"]]["keep_redacted"] is True                 # same name as P4, decided separately
+    assert out[owner["P4"]]["keep_redacted"] is False
+    assert all(out[owner[p]]["keep_redacted"] is False for p in ("P2", "P3", "P5"))
+    assert meta["parse_failures"] == 0 and meta["chunks"] == 1
 
 
 def test_missing_occurrence_leaves_id_out_and_v2_keeps_it():
@@ -70,9 +71,9 @@ def test_missing_occurrence_leaves_id_out_and_v2_keeps_it():
     pkg = _package()
     out = A.make_decide(chat)(pkg)
     owner = A.clusters_from_package(pkg)[1]
-    assert owner["P2"] not in out
+    assert owner["P5"] not in out and out[owner["P2"]]["keep_redacted"] is False
     dec, _, n_missing, _ = LI.normalize_decisions(out, LI.package_ids(pkg))
-    assert dec[owner["P2"]] == (True, "MISSING") and n_missing == 1
+    assert dec[owner["P5"]] == (True, "MISSING") and n_missing == 1
 
 
 def test_parse_failure_keeps_everything_after_retries():

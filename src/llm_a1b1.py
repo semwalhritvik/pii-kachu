@@ -10,13 +10,10 @@ v2 trims of edge whitespace (see llm_inputs.build_plan).
 
 How it plugs into v2: `decide(package)` receives one WHOLE document (run the v2 notebook with MAX_CHUNK_CHARS = None) and does
 the experiment's own chunking (1,500 characters on sentence boundaries, at most 25 candidates per chunk). Every redacted
-occurrence becomes one candidate P1, P2, ... in text order, exactly as in the experiment.
-v2 gives the same placeholder id to repeated mentions of an entity (so the output text is consistent); the experiment decides
-each occurrence on its own. Mapping back to v2 ids:
-  - any occurrence explicitly kept                 -> the id is kept
-  - every occurrence explicitly un-redacted         -> the id is un-redacted
-  - otherwise (some occurrence got no decision)     -> the id is left out, so v2 keeps it and counts it as MISSING
-The LLM can only remove redactions; a parse failure after retries keeps everything in that chunk (counted in _meta).
+occurrence becomes one candidate P1, P2, ... in text order, exactly as in the experiment, and v2 gives every occurrence its own
+placeholder id, so each decision maps to exactly one v2 id. An occurrence the model does not answer is left out, so v2 keeps it
+and counts it as MISSING. The LLM can only remove redactions; a parse failure after retries keeps everything in that chunk
+(counted in _meta).
 """
 from __future__ import annotations
 
@@ -287,6 +284,8 @@ def clusters_from_package(pkg):
     if pkg.get("show_scores") != "single":
         raise ValueError(f"A1B1 needs an A1 package (show_scores='single'), got {pkg.get('show_scores')!r} ({pkg.get('condition')})")
     rows = sorted(pkg["spans"], key=lambda s: (s["start"], s["end"]))
+    if len({s["id"] for s in rows}) != len(rows):
+        raise ValueError(f"{pkg['package_id']}: placeholder ids must be one per occurrence")
     clusters, owner = [], {}
     for k, s in enumerate(rows, 1):
         pid = f"P{k}"
@@ -313,10 +312,9 @@ def make_decide(chat=None):
 
     def decide(pkg):
         chunks, owner = plan_package(pkg)
-        occ = {}                                    # v2 id -> list of per-occurrence (keep, reason) or None when missing
+        out = {}
         meta = {"chunks": len(chunks), "occurrences": len(owner), "parse_failures": 0, "attempts": 0, "occ_missing": 0, "unknown_ids": 0,
-                "latency_s": 0.0, "prompt_tokens": 0, "eval_tokens": 0, "output_truncated": 0, "est_prompt_tokens": 0, "id_conflicts": 0,
-                "prompt_hashes": []}
+                "latency_s": 0.0, "prompt_tokens": 0, "eval_tokens": 0, "output_truncated": 0, "est_prompt_tokens": 0, "prompt_hashes": []}
         for ch in chunks:
             expected = [c["id"] for c in ch["cands"]]
             body = call_chunk(ch["messages"], expected, chat)
@@ -331,16 +329,9 @@ def make_decide(chat=None):
             meta["est_prompt_tokens"] += est_tokens(ch["messages"])
             meta["prompt_hashes"].append(prompt_hash(ch["messages"]))
             for pid in expected:
-                occ.setdefault(owner[pid], []).append(body["decisions"].get(pid))
-        out = {}
-        for vid, vs in occ.items():
-            kept = [v for v in vs if v is not None and v[0]]
-            if kept:
-                out[vid] = {"keep_redacted": True, "reason": kept[0][1]}
-                meta["id_conflicts"] += int(any(v is not None and not v[0] for v in vs))
-            elif all(v is not None for v in vs):
-                out[vid] = {"keep_redacted": False, "reason": vs[0][1]}
-            # else: some occurrence got no decision -> left out, v2 keeps it (MISSING)
+                if pid in body["decisions"]:            # no answer -> left out: v2 keeps the redaction and counts it as MISSING
+                    keep, reason = body["decisions"][pid]
+                    out[owner[pid]] = {"keep_redacted": bool(keep), "reason": reason}
         meta["latency_s"] = round(meta["latency_s"], 3)
         out["_meta"] = meta
         return out

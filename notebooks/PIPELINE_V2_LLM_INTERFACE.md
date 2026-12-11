@@ -11,9 +11,8 @@ prompt, output schema, qwen3:8b settings, retries and parsing unchanged. Run the
 `MAX_CHUNK_CHARS = None`: every document is one package, and the step cuts it into the experiment's chunks (1,500 characters on
 sentence boundaries, at most 25 spans each).
 
-Each occurrence is decided on its own, as in the experiment. v2 gives repeated mentions of an entity one placeholder id, so an id
-is un-redacted only if every occurrence was un-redacted; if any occurrence is kept, all are. An id with an unanswered occurrence
-keeps its redaction and is counted as missing.
+Each occurrence has its own placeholder id and is decided on its own, as in the experiment. An occurrence the model does not
+answer keeps its redaction and is counted as missing.
 
 ## The corrected 2x2
 The LLM **always** gets the original text plus the Layer 1 redaction spans.
@@ -34,7 +33,7 @@ show_scores     "single" (A1) | "both" (A2)
 show_redacted   False (B1) | True (B2)
 original_text   the document (or chunk), unchanged
 spans           in text order, one row per redacted occurrence:
-                  id          "<PERSON_PRIVATE_1>": the same label + surface text shares an id across the document
+                  id          "<PERSON_PRIVATE_1>": one per occurrence, numbered per label in text order
                   start, end  offsets into original_text (doc_start, doc_end: into the whole document)
                   text        original_text[start:end]
                   A1: label, score
@@ -92,14 +91,12 @@ so share them privately only.
 - A1B1 against the experiment, 400-doc train sample:
   - Prompts: 971 of 998 chunk prompts are byte-identical to the experiment's `orig_max` prompts. The other 27 hold a span whose
     edge whitespace v2 trims.
-  - Decisions: 368 of v2's 370 un-redacted spans were also un-redacted by the experiment. The experiment un-redacted 478
-    clusters; the difference is the id rule above (74 ids kept because another occurrence was kept).
+  - Decisions: v2 un-redacted 476 spans, the experiment 478 clusters; 474 are the same.
   - Metrics (conventions scorer, scoped view), recall / precision / F2 / over-redaction / character leakage / document leakage:
-    v2 A1B1 .896 / .357 / .688 / 57.4% / 8.6% / 13.1%. Experiment `orig_max` .886 / .363 / .688 / 56.9% / 9.2% / 14.6%.
+    v2 A1B1 .888 / .359 / .686 / 57.3% / 9.1% / 14.1%. Experiment `orig_max` .886 / .363 / .688 / 56.9% / 9.2% / 14.6%.
     Layer 1 alone .911 / .340 / .681 / 59.7% / 7.3% / 9.9%. The LLM can only remove redactions, so recall can only fall:
-    the experiment's `orig_max` loses .024 [.011, .041] against Layer 1 (paired doc bootstrap); v2 loses .015 because of the
-    id rule above.
-  - Run: 998 chunk calls, 0 parse failures, 0 truncated answers, 7.8% of occurrences unanswered (kept), about 2.1 s per document
-    on an RTX 5070 Ti (14 min for 400 docs).
-- `tests/test_llm_a1b1.py` (fake model, no Ollama) checks the occurrence-to-id rule, missing answers, parse failures and retries,
+    the experiment's `orig_max` loses .024 [.011, .041] against Layer 1 (paired doc bootstrap).
+  - Run: 998 chunk calls, 0 parse failures, 0 truncated answers, 7.7% of occurrences unanswered (kept), about 2.2 s per document
+    on an RTX 5070 Ti (about 14 min for 400 docs). 12 of the 476 un-redactions exposed gold PII (97.5% safe).
+- `tests/test_llm_a1b1.py` (fake model, no Ollama) checks one decision per occurrence, missing answers, parse failures and retries,
   transport errors, ignored unknown ids, and the chunk cap.
