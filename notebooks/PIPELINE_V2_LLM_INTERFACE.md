@@ -1,7 +1,19 @@
 # Pipeline v2: how the LLM step plugs in
 
-Branch `e2e-pipeline-v2`. The notebook is `notebooks/pipeline_end_to_end_v2.ipynb`, and the front end is `src/llm_inputs.py`.
-v1 (`pipeline_end_to_end.ipynb` and `src/llm_layer.py`, the A1B1 run from the first 2x2) is unchanged, so we can go back to it at any time.
+Branch `e2e-pipeline-v2`. The notebook is `notebooks/pipeline_end_to_end_v2.ipynb`, the front end is `src/llm_inputs.py`, and the
+LLM step is `src/llm_a1b1.py`. v1 (`pipeline_end_to_end.ipynb` and `src/llm_layer.py`) is unchanged.
+
+## Final configuration: A1B1
+The corrected 2x2 (`notebooks/exp_llm_input_design.ipynb`, branch `exp-input-design`, commit 64e617e) was run on the 400-doc train
+sample with the Layer 1 candidates (redact labels only, title rule applied). The four conditions differed little; A1B1 (the
+experiment's `orig_max`) did the least harm, so it is the pipeline's LLM step. `src/llm_a1b1.py` carries that scenario's chunker,
+prompt, output schema, qwen3:8b settings, retries and parsing unchanged. Run the notebook with `CONDITIONS = ["A1B1"]` and
+`MAX_CHUNK_CHARS = None`: every document is one package, and the step cuts it into the experiment's chunks (1,500 characters on
+sentence boundaries, at most 25 spans each).
+
+Each occurrence is decided on its own, as in the experiment. v2 gives repeated mentions of an entity one placeholder id, so an id
+is un-redacted only if every occurrence was un-redacted; if any occurrence is kept, all are. An id with an unanswered occurrence
+keeps its redaction and is counted as missing.
 
 ## The corrected 2x2
 The LLM **always** gets the original text plus the Layer 1 redaction spans.
@@ -12,7 +24,8 @@ The LLM **always** gets the original text plus the Layer 1 redaction spans.
 | **A2**: per span, GLiNER's and Presidio's own label and score | A2B1 | A2B2 |
 
 ## What the LLM step receives: one package per document
-A document longer than `MAX_CHUNK_CHARS` (default 6,000 characters) is cut on sentence boundaries into several packages.
+With `MAX_CHUNK_CHARS = None` (the A1B1 setting) each document is one package. A number cuts longer documents on sentence
+boundaries into several packages (the other three conditions; A1B1 refuses split packages).
 
 ```
 package_id, doc_id, chunk_id, n_chunks, chunk_start, chunk_end
@@ -32,8 +45,8 @@ redacted_text   B2 only: original_text with every span replaced by its id
 Span edges are trimmed of whitespace. Ids are named after the higher-scoring detector's label in all four conditions, so
 the B2 redacted text is identical under A1 and A2.
 
-## What the LLM step must return
-Paste the LLM step into the **LLM PORTION** cell:
+## What an LLM step must return
+The **LLM PORTION** cell sets `decide = A1.make_decide()`. Any replacement follows the same contract:
 ```python
 LLM_NAME    = "qwen3_8b_v2"      # free text
 LLM_VERSION = "<prompt hash>"    # part of the cache key: change it whenever the prompt, model or settings change
@@ -51,7 +64,7 @@ def decide(package):
   fix it and re-run; finished packages are kept.
 - `decide` handles one package. Answers are cached per package and run, so an interrupted run resumes where it stopped.
 
-## Package sizes on the 400-doc 2x2 sample
+## Package sizes on the 400-doc 2x2 sample (MAX_CHUNK_CHARS = 6,000; for the other conditions)
 Estimated tokens of the package content only (text plus spans as JSON), before any prompt wording:
 
 | condition | packages | mean | max |
@@ -76,4 +89,15 @@ so share them privately only.
 - A stub that un-redacts DEMOGRAPHIC un-redacts exactly the spans grouped under DEMOGRAPHIC ids.
 - Every package passes the structural check: each span's text equals the original text at its offsets, and in B2 every id
   appears in the redacted text.
-- No LLM has been run through v2 yet.
+- A1B1 against the experiment, 400-doc train sample:
+  - Prompts: 971 of 998 chunk prompts are byte-identical to the experiment's `orig_max` prompts. The other 27 hold a span whose
+    edge whitespace v2 trims.
+  - Decisions: 368 of v2's 370 un-redacted spans were also un-redacted by the experiment. The experiment un-redacted 478
+    clusters; the difference is the id rule above (74 ids kept because another occurrence was kept).
+  - Metrics (conventions scorer, scoped view), precision / F2 / over-redaction / character leakage / document leakage:
+    v2 A1B1 .357 / .688 / 57.4% / 8.6% / 13.1% (recall .896). Experiment `orig_max` .363 / .688 / 56.9% / 9.2% / 14.6%.
+    Layer 1 alone .340 / .681 / 59.7% / 7.3% / 9.9% (recall .911).
+  - Run: 998 chunk calls, 0 parse failures, 0 truncated answers, 7.8% of occurrences unanswered (kept), about 2.1 s per document
+    on an RTX 5070 Ti (14 min for 400 docs).
+- `tests/test_llm_a1b1.py` (fake model, no Ollama) checks the occurrence-to-id rule, missing answers, parse failures and retries,
+  transport errors, ignored unknown ids, and the chunk cap.

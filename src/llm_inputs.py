@@ -60,11 +60,19 @@ def build_plan(doc_id, text, union, max_chunk_chars=MAX_CHUNK_CHARS):
     return {"doc_id": doc_id, "cands": cands, "units": units, "chunks": chunks}
 
 
-def _span_row(text, cs, u, cand, show_scores):
+def _top_member(u, by_cid):
+    """A1 label and score of a unit: its highest-scoring member (ties: longest span, then earliest start), as in the 2x2 experiment,
+    whose prompt describes conf as the highest confidence among the detectors. Differs from the representative only when
+    overlapping Layer 1 spans were merged into one unit."""
+    return max((by_cid[c] for c in u["members"]), key=lambda c: (c["top_score"], c["end"] - c["start"], -c["start"]))
+
+
+def _span_row(text, cs, u, cand, show_scores, top=None):
     row = {"id": u["ph"], "start": u["start"] - cs, "end": u["end"] - cs, "doc_start": u["start"], "doc_end": u["end"],
            "text": text[u["start"]:u["end"]]}
     if show_scores == "single":
-        row.update(label=cand["label"], score=round(cand["top_score"], 4))
+        top = top or cand
+        row.update(label=top["label"], score=round(top["top_score"], 4))
     else:
         row.update(gliner_label=cand["gliner_label"] or None,
                    gliner_score=round(cand["gliner_score"], 4) if cand["gliner_detected"] else None,
@@ -85,7 +93,8 @@ def packages_for(plan, text, condition):
         pkg = {"package_id": f"{plan['doc_id']}|{ch['chunk_id']}", "doc_id": plan["doc_id"], "chunk_id": ch["chunk_id"],
                "n_chunks": len(plan["chunks"]), "chunk_start": cs, "chunk_end": ce, "condition": condition,
                "show_scores": show_scores, "show_redacted": show_redacted, "original_text": text[cs:ce],
-               "spans": [_span_row(text, cs, u, by_cid[u["rep_cid"]], show_scores) for u in sorted(ch["units"], key=lambda u: u["start"])]}
+               "spans": [_span_row(text, cs, u, by_cid[u["rep_cid"]], show_scores, _top_member(u, by_cid))
+                         for u in sorted(ch["units"], key=lambda u: u["start"])]}
         if show_redacted:
             pkg["redacted_text"] = V1.render_redacted(text, cs, ce, ch["units"])
         out.append(pkg)
